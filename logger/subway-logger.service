@@ -1,0 +1,14 @@
+[Unit]
+Description=NYC subway GTFS-realtime logger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=subway
+ExecStart=/usr/bin/python3 /opt/subway-logger/logger.py --data-dir /srv/subway-data
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
