@@ -65,6 +65,9 @@ FEEDS[("alerts", "subway")] = f"{BASE}camsys%2Fsubway-alerts"
 STATIC_URL = "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_supplemented.zip"
 
 POLL_SECONDS = 30
+# Some feeds change slowly and are large; poll them less often.
+# Must be a multiple of POLL_SECONDS. Feeds not listed use POLL_SECONDS.
+FEED_POLL_SECONDS = {("alerts", "subway"): 300}
 STATIC_EVERY_SECONDS = 3600
 TIMEOUT_SECONDS = 10
 RETRY_DELAY_SECONDS = 2
@@ -155,8 +158,12 @@ def poll_one(data_dir: Path, poll_time: datetime, version: str, feed: str, url: 
 
 def poll_all(data_dir: Path, pool: ThreadPoolExecutor) -> None:
     poll_time = utc_now().replace(microsecond=0)
+    epoch = int(poll_time.timestamp())
+    due = {key: url for key, url in FEEDS.items()
+           # Round to the poll grid so a poll that fires a second late still counts.
+           if (round(epoch / POLL_SECONDS) * POLL_SECONDS) % FEED_POLL_SECONDS.get(key, POLL_SECONDS) == 0}
     futures = [pool.submit(poll_one, data_dir, poll_time, v, f, url)
-               for (v, f), url in FEEDS.items()]
+               for (v, f), url in due.items()]
     rows = [fut.result() for fut in futures]
     write_status(data_dir, rows)
     failed = [f"{r['version']}/{r['feed']}" for r in rows if r["error"]]

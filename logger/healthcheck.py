@@ -21,6 +21,8 @@ from pathlib import Path
 
 POLLS_PER_DAY = 24 * 60 * 60 // 30  # 2880
 THRESHOLD = 0.95
+# Feeds polled less often than every 30 s (must match FEED_POLL_SECONDS in logger.py).
+POLL_EVERY_N = {("alerts", "subway"): 10}  # every 300 s
 
 
 def parse_date(s: str) -> str:
@@ -71,7 +73,8 @@ def main() -> int:
     print(f"{'feed':<16}{'ok':>7}{'rate':>8}{'longest gap':>14}{'raw MB':>9}  top error")
     bad = False
     for (version, feed), s in sorted(stats.items()):
-        rate = s["ok"] / max(expected, s["polls"])
+        feed_expected = max(1, expected // POLL_EVERY_N.get((version, feed), 1))
+        rate = s["ok"] / max(feed_expected, s["polls"])
         times = sorted(s["times"])
         gaps = [(b - a).total_seconds() for a, b in zip(times, times[1:])]
         longest = f"{max(gaps) / 60:.1f} min" if gaps else "n/a"

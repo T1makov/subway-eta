@@ -1,13 +1,13 @@
 # Subway logger — setup guide
 
 Records every NYC subway GTFS-realtime feed (v2 and v1, all 8 line groups)
-plus subway service alerts every 30 seconds, and the supplemented static
+(every 30 seconds) plus subway service alerts (every 5 minutes), and the supplemented static
 schedule whenever it changes. Raw responses are stored gzipped, by UTC date.
 
 | File | What it does | When it runs |
 |---|---|---|
-| `logger.py` | Downloads 17 feeds every 30 s, schedule hourly | Always (systemd service) |
-| `pack_days.py` | Packs each finished day into one `.tar` per feed | Nightly (cron) |
+| `logger.py` | Downloads 16 line feeds every 30 s, alerts every 5 min, schedule hourly | Always (systemd service) |
+| `pack_days.py` | Packs each finished day into one compressed `.tar.xz` per feed | Nightly (cron) |
 | `healthcheck.py` | Per-feed success rate, longest gap, data volume | Nightly (cron) + whenever you like |
 | `verify_feed.py` | Day-one check that feeds contain what the project needs | Manually, on day 1 |
 | `subway-logger.service` | Keeps the logger running and restarts it after crashes/reboots | — |
@@ -86,7 +86,9 @@ Add:
 30 0 * * *  python3 /opt/subway-logger/healthcheck.py --data-dir /srv/subway-data >> /srv/subway-data/health.log 2>&1
 ```
 
-Packing matters: the logger makes ~49,000 small files a day, which would
+Packing matters: it compresses each day as a whole (consecutive snapshots are
+nearly identical, so this shrinks the data many times over) and replaces the
+~45,000 small files the logger makes per day, which would otherwise
 exhaust a small server's file slots within weeks.
 
 ## 5. Off-server backup (do this in week 1)
@@ -101,7 +103,7 @@ sudo -u subway rclone config      # new remote, type "b2", name it "b2"
 and add to the `subway` crontab:
 
 ```
-0 1 * * *  rclone copy /srv/subway-data b2:YOUR-BUCKET --include "raw/**.tar" --include "static/**" --include "status/**" >> /srv/subway-data/backup.log 2>&1
+0 1 * * *  rclone copy /srv/subway-data b2:YOUR-BUCKET --include "raw/**.tar.xz" --include "static/**" --include "status/**" >> /srv/subway-data/backup.log 2>&1
 ```
 
 Only packed (finished) days are uploaded, never the half-finished current day.
@@ -142,7 +144,7 @@ from pathlib import Path
 from google.transit import gtfs_realtime_pb2
 from pack_days import iter_snapshots
 
-for hhmmss, raw in iter_snapshots(Path("raw/v2/1234567/2026-12-01.tar")):
+for hhmmss, raw in iter_snapshots(Path("raw/v2/1234567/2026-12-01.tar.xz")):
     msg = gtfs_realtime_pb2.FeedMessage()
     msg.ParseFromString(raw)
     ...
