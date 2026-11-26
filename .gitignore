@@ -1,0 +1,10 @@
+# Collected data lives on the server / backup, never in git
+data/
+*.pb.gz
+*.tar
+*.zip
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+.DS_Store
