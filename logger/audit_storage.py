@@ -8,7 +8,8 @@ For every feed and every finished (packed) day, this:
   - counts the snapshots and compares them with the number of successful
     downloads recorded in status/<date>.csv,
   - parses a sample of snapshots as GTFS-realtime and checks that each
-    feed timestamp is close to the time the snapshot was saved,
+    feed timestamp is close to the time the snapshot was saved (line feeds
+    only: the alerts feed's timestamp changes only when alerts change),
 and it reports missing days, leftover unpacked folders from past days,
 and half-written temporary files.
 
@@ -49,7 +50,7 @@ def status_counts(data_dir: Path) -> dict[tuple[str, str, str], int]:
     return counts
 
 
-def check_snapshot(day: str, name: str, raw: bytes) -> str | None:
+def check_snapshot(day: str, name: str, raw: bytes, check_stale: bool = True) -> str | None:
     """Parse one snapshot; return a problem description or None."""
     msg = gtfs_realtime_pb2.FeedMessage()
     try:
@@ -58,7 +59,7 @@ def check_snapshot(day: str, name: str, raw: bytes) -> str | None:
         return f"{name}: does not parse ({type(e).__name__})"
     saved = datetime.strptime(f"{day} {name[:6]}", "%Y-%m-%d %H%M%S").replace(tzinfo=timezone.utc)
     age = saved.timestamp() - msg.header.timestamp
-    if age > MAX_STALE_S:
+    if check_stale and age > MAX_STALE_S:
         return f"{name}: feed timestamp {age / 60:.0f} min older than save time (stale)"
     if age < -MAX_FUTURE_S:
         return f"{name}: feed timestamp {-age:.0f} s after save time"
@@ -69,6 +70,9 @@ def audit_archive(path_str: str) -> dict:
     """Read a whole packed day. Runs in a worker process."""
     path = Path(path_str)
     day = path.name.split(".")[0]
+    # The alerts feed's timestamp only changes when the alerts change, so an
+    # old timestamp there is normal; staleness is checked for line feeds only.
+    check_stale = path.parent.parent.name != "alerts"
     result = {"path": path_str, "day": day, "count": 0, "bytes": 0,
               "sampled": 0, "problems": [], "error": None}
     try:
@@ -85,7 +89,7 @@ def audit_archive(path_str: str) -> dict:
                 result["bytes"] += len(data)
                 if i % SAMPLE_EVERY == 0:
                     result["sampled"] += 1
-                    problem = check_snapshot(day, member.name, data)
+                    problem = check_snapshot(day, member.name, data, check_stale)
                     if problem:
                         result["problems"].append(problem)
             while raw.read(1 << 20):   # drain to the true end; raises if truncated/corrupt
