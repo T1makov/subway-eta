@@ -12,3 +12,6 @@ __pycache__/
 # Scratch output from setup commands
 vm.json
 vm.err
+
+# Trained model files (regenerate with ./run_v0.sh)
+results/*_model.txt

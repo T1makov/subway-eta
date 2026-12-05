@@ -1,0 +1,6 @@
+gtfs-realtime-bindings
+pyarrow
+duckdb
+pandas
+numpy
+lightgbm

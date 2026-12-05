@@ -8,10 +8,11 @@ evaluated by replaying historical trips.
 ## Status
 
 - [x] `logger/` — 24/7 collector for all MTA subway GTFS-realtime feeds (v1 + v2) and alerts. See `logger/SETUP.md`.
-- [ ] `ingest/` — raw snapshots → parquet
-- [ ] `labels/` — actual-arrival inference
+- [x] `ingest/` — raw snapshots → parquet (`parse_snapshots.py`), joined with observed arrivals (`build_dataset.py`)
+- [x] Actual arrival = first train-position report STOPPED_AT the stop; departure = time v2 keeps for a passed stop
 - [ ] `analysis/` — MTA prediction accuracy audit
-- [ ] `models/` — residual correction + calibrated intervals
+- [x] `models/train_v0.py` — LightGBM correction of MTA predictions, held-out-day evaluation (`./run_v0.sh`)
+- [ ] Calibrated prediction intervals
 - [ ] `advisor/` — transfer advisor and historical replay
 
 ## Data
