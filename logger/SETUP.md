@@ -11,6 +11,7 @@ schedule whenever it changes. Raw responses are stored gzipped, by UTC date.
 | `healthcheck.py` | Per-feed success rate, longest gap, data volume | Nightly (cron) + whenever you like |
 | `verify_feed.py` | Day-one check that feeds contain what the project needs | Manually, on day 1 |
 | `compare_v1_v2.py` | Compares v1 and v2 predictions made at the same moments, for one day | Manually |
+| `audit_storage.py` | Decompresses every stored day, checks integrity, snapshot counts and timestamps | Manually, every week or two |
 | `subway-logger.service` | Keeps the logger running and restarts it after crashes/reboots | — |
 
 `logger.py`, `pack_days.py` and `healthcheck.py` use only the Python standard library.
