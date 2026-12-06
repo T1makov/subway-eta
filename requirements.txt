@@ -4,3 +4,4 @@ duckdb
 pandas
 numpy
 lightgbm
+scikit-learn

@@ -44,7 +44,7 @@ CATS = ["route", "stop_id", "veh_status"]
 def add_features(df: pd.DataFrame, target_col: str) -> pd.DataFrame:
     ny = pd.to_datetime(df["snap_ts"], unit="s", utc=True).dt.tz_convert("America/New_York")
     df["hour"] = (ny.dt.hour + ny.dt.minute / 60).astype("float32")
-    df["dow"] = ny.dt.dayofweek.astype("int8")
+    df["dow"] = ny.dt.day_of_week.astype("int8")
     df["ny_date"] = ny.dt.strftime("%Y-%m-%d").astype("category")
     df["holiday"] = df["ny_date"].isin(HOLIDAYS).astype("int8")
     del ny
