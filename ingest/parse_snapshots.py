@@ -43,10 +43,13 @@ MAX_STALE_S = 300
 
 def parse_day(path: Path, every_sec: int, max_horizon_s: int):
     day = path.name[:10]
-    preds = {k: [] for k in ("snap_ts", "trip_uid", "route", "direction", "stop_id", "stop_seq",
+    preds = {k: [] for k in ("snap_ts", "forecast_seen_ts", "trip_uid", "route", "direction", "stop_id", "stop_seq",
                              "pred_ts", "veh_ts", "veh_status", "veh_stop_seq", "trip_start_s")}
     arrived: dict[tuple[str, str], int] = {}
     departed: dict[tuple[str, str], int] = {}
+    arrival_seen = {}
+    first_departure = {}
+    departure_seen = {}
     route_of: dict[str, str] = {}
     last_header = None
     stats = {"snapshots": 0, "skipped_frozen": 0, "skipped_stale": 0, "sampled": 0}
@@ -79,6 +82,7 @@ def parse_day(path: Path, every_sec: int, max_horizon_s: int):
                 key = (uid, v.stop_id)
                 if key not in arrived:
                     arrived[key] = v.timestamp or ts
+                    arrival_seen[key] = int(saved)
 
         for e in msg.entity:
             if not e.HasField("trip_update"):
@@ -98,10 +102,15 @@ def parse_day(path: Path, every_sec: int, max_horizon_s: int):
                 if not t:
                     continue
                 if t < ts - 30:
-                    departed[(uid, u.stop_id)] = t      # past stop: keep latest value
+                    key = (uid, u.stop_id)
+                    departed[key] = t  # retrospective scoring proxy
+                    if key not in first_departure:
+                        first_departure[key] = t
+                        departure_seen[key] = int(saved)
                     continue
                 if sample and t - ts <= max_horizon_s:
                     preds["snap_ts"].append(ts)
+                    preds["forecast_seen_ts"].append(int(saved))
                     preds["trip_uid"].append(uid)
                     preds["route"].append(trip.route_id)
                     preds["direction"].append(trip.direction_id)
@@ -120,6 +129,9 @@ def parse_day(path: Path, every_sec: int, max_horizon_s: int):
         "route": [route_of.get(k[0], "") for k in keys],
         "arrived_ts": [arrived.get(k) for k in keys],
         "departed_ts": [departed.get(k) for k in keys],
+        "arrival_seen_ts": [arrival_seen.get(k) for k in keys],
+        "first_departed_ts": [first_departure.get(k) for k in keys],
+        "departure_seen_ts": [departure_seen.get(k) for k in keys],
     }
     return preds, arrivals, stats
 
@@ -137,7 +149,8 @@ def main() -> None:
     preds, arrivals, stats = parse_day(args.archive, args.every_sec, args.max_horizon_min * 60)
     args.out.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.table(preds), args.out / f"predictions_{args.feed}_{day}.parquet")
-    pq.write_table(pa.table(arrivals), args.out / f"arrivals_{args.feed}_{day}.parquet")
+    pq.write_table(pa.table({k: pa.array(v, type=pa.int64()) if k.endswith("_ts") else v
+                             for k, v in arrivals.items()}), args.out / f"arrivals_{args.feed}_{day}.parquet")
     n_arr = sum(a is not None for a in arrivals["arrived_ts"])
     print(f"{day}: {stats['snapshots']} snapshots ({stats['skipped_frozen']} frozen, "
           f"{stats['skipped_stale']} stale skipped), {stats['sampled']} sampled -> "

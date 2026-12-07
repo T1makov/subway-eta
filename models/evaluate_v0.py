@@ -37,11 +37,16 @@ TOD = [(0, 6, "night 0-6"), (6, 10, "AM peak 6-10"), (10, 16, "midday 10-16"),
        (16, 20, "PM peak 16-20"), (20, 24, "evening 20-24")]
 
 
-def load(path: Path, target: str, train_end: str, valid_day: str):
+def load(path: Path, target: str, train_end: str, valid_day: str, test_end: str):
     target_col = "departed_ts" if target == "departure" else "arrived_ts"
-    cols = ["snap_ts", "trip_uid", "route", "direction", "stop_id", "stop_seq", "pred_ts", "veh_ts",
-            "veh_status", "veh_stop_seq", "trip_start_s", "horizon_s", target_col]
-    df = pd.read_parquet(path, columns=cols).dropna(subset=[target_col])
+    cols = ["snap_ts", "forecast_seen_ts", "trip_uid", "route", "direction", "stop_id", "stop_seq", "pred_ts", "veh_ts",
+            "veh_status", "veh_stop_seq", "trip_start_s", "horizon_s", target_col,
+            "arrived_ts", "arrival_seen_ts", "first_departed_ts", "departure_seen_ts"]
+    cols = list(dict.fromkeys(cols))
+    df = pd.read_parquet(path, columns=cols)
+    history = df[["forecast_seen_ts", "route", "direction", "pred_ts", "horizon_s",
+                  "arrived_ts", "arrival_seen_ts", "first_departed_ts", "departure_seen_ts"]]
+    df = df.dropna(subset=[target_col])
     for c in ("trip_uid", "route", "stop_id"):
         df[c] = df[c].astype("category")
     for c in ("snap_ts", "pred_ts", "veh_ts", target_col, "horizon_s"):
@@ -53,12 +58,13 @@ def load(path: Path, target: str, train_end: str, valid_day: str):
     df["trip_start_s"] = df["trip_start_s"].astype("int32")
     df = add_features(df, target_col)
     df = df[df["target"].abs() <= 900].copy()
-    df = add_recent_errors(df, target_col)
+    df = add_recent_errors(df, target_col, history=history)
+    del history
     df["veh_status"] = df["veh_status"].astype("category")
     dates = df["ny_date"].astype(str)
     train = df[dates <= train_end]
     valid = df[dates == valid_day].copy()
-    test = df[dates > valid_day].copy()
+    test = df[(dates > valid_day) & (dates <= test_end)].copy()
     return train, valid, test
 
 
@@ -105,12 +111,13 @@ def main() -> None:
     p.add_argument("--target", choices=["departure", "arrival"], default="departure")
     p.add_argument("--train-end", default="2026-12-02")
     p.add_argument("--valid-day", default="2026-12-03")
+    p.add_argument("--test-end", default="2026-12-06")
     p.add_argument("--model", type=Path, help="score this saved model instead of training one")
     p.add_argument("--no-ablations", action="store_true")
     p.add_argument("--out", type=Path, default=Path("results"))
     args = p.parse_args()
 
-    train, valid, test = load(args.data, args.target, args.train_end, args.valid_day)
+    train, valid, test = load(args.data, args.target, args.train_end, args.valid_day, args.test_end)
     days = sorted(test["ny_date"].astype(str).unique())
     out = [f"# Model v0 evaluation, target = {args.target}",
            f"Train: through {args.train_end} ({len(train):,} rows). Early stopping on {args.valid_day}. "
@@ -139,6 +146,13 @@ def main() -> None:
     allrow = pd.Series("all test days", index=test.index)
     out.append("\n## Per test day\n" + slice_table(test, day_key, "day") + "\n"
                + slice_table(test, allrow, "day").split("\n", 2)[2])
+    ny = pd.to_datetime(test["forecast_seen_ts"], unit="s", utc=True).dt.tz_convert("America/New_York")
+    out.append("\n## Coverage by prediction date (New York local time)")
+    for day in days:
+        stamps = ny[day_key == day]
+        out.append(f"- {day}: {stamps.min():%H:%M:%S}–{stamps.max():%H:%M:%S}; "
+                   f"{stamps.dt.hour.nunique()} distinct hours with scored forecasts.")
+
     hb = pd.cut(test["horizon_s"], edges, right=False, labels=names).astype(str)
     out.append("\n## By prediction horizon (minutes ahead)\n" + slice_table(test, hb, "horizon", names))
 
@@ -154,13 +168,13 @@ def main() -> None:
     # Disruption: the line's recent MTA errors are large in magnitude
     rec = test["recent_err_mean"].abs()
     cond = np.where(test["recent_err_n"] == 0, "no recent info",
-                    np.where(rec > 120, "disrupted (recent errors > 2 min)",
+                    np.where(rec > 120, "high recent bias (> 2 min)",
                              np.where(rec > 60, "elevated (1-2 min)", "normal (< 1 min)")))
-    out.append("\n## Normal vs disrupted conditions\n"
-               "Condition = how far off the MTA was on this line's departures in the 15 minutes before "
+    out.append("\n## By recent forecast bias\n"
+               "Condition = magnitude of recent MTA forecast bias on this route/direction before "
                "the prediction (known at prediction time).\n"
                + slice_table(test, pd.Series(cond, index=test.index), "condition",
-                             ["normal (< 1 min)", "elevated (1-2 min)", "disrupted (recent errors > 2 min)",
+                             ["normal (< 1 min)", "elevated (1-2 min)", "high recent bias (> 2 min)",
                               "no recent info"]))
 
     # When the MTA was badly wrong (uses the outcome; descriptive only)

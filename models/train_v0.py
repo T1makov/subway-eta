@@ -36,13 +36,15 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from asof import rolling_available
+
 HOLIDAYS = {"2026-11-26", "2026-11-27", "2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"}
 BINS = [(0, 120, "0-2"), (120, 300, "2-5"), (300, 600, "5-10"), (600, 1200, "10-20"), (1200, 1801, "20-30")]
 CATS = ["route", "stop_id", "veh_status"]
 
 
 def add_features(df: pd.DataFrame, target_col: str) -> pd.DataFrame:
-    ny = pd.to_datetime(df["snap_ts"], unit="s", utc=True).dt.tz_convert("America/New_York")
+    ny = pd.to_datetime(df["forecast_seen_ts"], unit="s", utc=True).dt.tz_convert("America/New_York")
     df["hour"] = (ny.dt.hour + ny.dt.minute / 60).astype("float32")
     df["dow"] = ny.dt.day_of_week.astype("int8")
     df["ny_date"] = ny.dt.strftime("%Y-%m-%d").astype("category")
@@ -54,34 +56,39 @@ def add_features(df: pd.DataFrame, target_col: str) -> pd.DataFrame:
     # Computed once per distinct trip (category), not per row, to save memory.
     cats = df["trip_uid"].cat.categories
     day0 = pd.to_datetime(pd.Series(cats.str[:8]), format="%Y%m%d").dt.tz_localize("America/New_York")
-    day0_epoch = (day0.astype("int64") // 10**9).to_numpy()[df["trip_uid"].cat.codes.to_numpy()]
+    day0_epoch = (day0 - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds().to_numpy(dtype=np.int64)[df["trip_uid"].cat.codes.to_numpy()]
     start_epoch = day0_epoch + df["trip_start_s"].to_numpy()
     df["not_started_s"] = np.where(df["trip_start_s"] >= 0, start_epoch - df["snap_ts"], np.nan).astype("float32")
     df["target"] = (df[target_col] - df["pred_ts"]).astype("float32")
     return df
 
 
-def add_recent_errors(df: pd.DataFrame, target_col: str, window_s: int = 900) -> pd.DataFrame:
-    """For each row: MTA's mean error (actual - predicted) over predictions 5-10 min ahead
-    for the same route+direction whose actual time fell in the 15 min before the snapshot."""
+def add_recent_errors(df: pd.DataFrame, target_col: str, window_s: int = 900,
+                      history: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Build features from first-seen labels, not final retrospective revisions."""
+    history = df if history is None else history
+    departure = target_col == "departed_ts"
+    event_col = "first_departed_ts" if departure else "arrived_ts"
+    seen_col = "departure_seen_ts" if departure else "arrival_seen_ts"
+    known = history.dropna(subset=list({event_col, seen_col, "arrival_seen_ts"}))
+    known = known[(known["horizon_s"] >= 300) & (known["horizon_s"] < 600)]
+    groups = known.groupby(["route", "direction"], observed=True).indices
     rec_mean = np.full(len(df), np.nan, dtype="float32")
     rec_n = np.zeros(len(df), dtype="int32")
-    snap_all = df["snap_ts"].to_numpy()
-    t_all = df[target_col].to_numpy()
-    y_all = df["target"].to_numpy(dtype="float64")
-    h_all = df["horizon_s"].to_numpy()
-    for _, pos in df.groupby(["route", "direction"], observed=True).indices.items():
-        sel = pos[(h_all[pos] >= 300) & (h_all[pos] < 600)]
-        if len(sel) == 0:
+    snap = df["forecast_seen_ts"].to_numpy(dtype=np.int64)
+    for key, pos in df.groupby(["route", "direction"], observed=True).indices.items():
+        if key not in groups:
             continue
-        order = np.argsort(t_all[sel], kind="stable")
-        t = t_all[sel][order]
-        csum = np.concatenate([[0.0], np.cumsum(y_all[sel][order])])
-        snap = snap_all[pos]
-        hi = np.searchsorted(t, snap, side="right")            # actual time already happened by snapshot
-        lo = np.searchsorted(t, snap - window_s, side="right")
-        n = hi - lo
-        rec_mean[pos] = np.where(n > 0, (csum[hi] - csum[lo]) / np.maximum(n, 1), np.nan)
+        g = known.iloc[groups[key]]
+        event = g[event_col].to_numpy(dtype=np.int64)
+        # The dataset only matches stops with a reported arrival, so wait for
+        # that report as well as the first usable departure and the forecast.
+        ready = np.maximum.reduce([g[c].to_numpy(dtype=np.int64) for c in
+                                  (seen_col, "arrival_seen_ts", "forecast_seen_ts")])
+        error = event - g["pred_ts"].to_numpy(dtype=np.int64)
+        keep = np.abs(error) <= 900
+        mean, n = rolling_available(snap[pos], event[keep], ready[keep], error[keep], window_s)
+        rec_mean[pos] = mean
         rec_n[pos] = n
     df["recent_err_mean"] = rec_mean
     df["recent_err_n"] = rec_n
@@ -132,14 +139,20 @@ def main() -> None:
     p.add_argument("--target", choices=["departure", "arrival"], default="departure")
     p.add_argument("--train-end", default="2026-12-02")
     p.add_argument("--valid-day", default="2026-12-03")
+    p.add_argument("--test-end", default="2026-12-06")
     p.add_argument("--train-sample", type=int, default=2_000_000)
     p.add_argument("--out", type=Path, default=Path("results"))
     args = p.parse_args()
 
     target_col = "departed_ts" if args.target == "departure" else "arrived_ts"
-    cols = ["snap_ts", "trip_uid", "route", "direction", "stop_id", "stop_seq", "pred_ts", "veh_ts",
-            "veh_status", "veh_stop_seq", "trip_start_s", "horizon_s", target_col]
-    df = pd.read_parquet(args.data, columns=cols).dropna(subset=[target_col])
+    cols = ["snap_ts", "forecast_seen_ts", "trip_uid", "route", "direction", "stop_id", "stop_seq", "pred_ts", "veh_ts",
+            "veh_status", "veh_stop_seq", "trip_start_s", "horizon_s", target_col,
+            "arrived_ts", "arrival_seen_ts", "first_departed_ts", "departure_seen_ts"]
+    cols = list(dict.fromkeys(cols))
+    df = pd.read_parquet(args.data, columns=cols)
+    history = df[["forecast_seen_ts", "route", "direction", "pred_ts", "horizon_s",
+                  "arrived_ts", "arrival_seen_ts", "first_departed_ts", "departure_seen_ts"]]
+    df = df.dropna(subset=[target_col])
     for c in ("trip_uid", "route", "stop_id"):
         df[c] = df[c].astype("category")
     for c in ("snap_ts", "pred_ts", "veh_ts", target_col, "horizon_s"):
@@ -151,13 +164,14 @@ def main() -> None:
     df["trip_start_s"] = df["trip_start_s"].astype("int32")
     df = add_features(df, target_col)
     df = df[df["target"].abs() <= 900].copy()  # drop the 0.2% of rows with |error| > 15 min (label glitches)
-    df = add_recent_errors(df, target_col)
+    df = add_recent_errors(df, target_col, history=history)
+    del history
     df["veh_status"] = df["veh_status"].astype("category")
 
     dates = df["ny_date"].astype(str)
     train = df[dates <= args.train_end]
     valid = df[dates == args.valid_day].copy()
-    test = df[dates > args.valid_day].copy()
+    test = df[(dates > args.valid_day) & (dates <= args.test_end)].copy()
     del df, dates
     print(f"rows: train {len(train):,} ({train['ny_date'].astype(str).min()}..{args.train_end}), "
           f"valid {len(valid):,} ({args.valid_day}), test {len(test):,} "

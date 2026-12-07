@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" role="img" aria-labelledby="title desc">
+<title id="title">Departure prediction error by forecast horizon</title>
+<desc id="desc">LightGBM has lower mean absolute error than either baseline in all five horizon buckets.</desc>
+<rect width="720" height="360" fill="white"/>
+<g font-family="Arial,sans-serif" fill="#152136">
+<text x="36" y="36" font-size="23" font-weight="bold">Departure forecast error</text>
+<text x="36" y="60" font-size="13">Dec 4–6, 2026 · NYC subway 1–7 line group · seconds MAE (lower is better)</text>
+<line x1="85" x2="662" y1="292.0" y2="292.0" stroke="#dce3eb"/>
+<text x="72" y="296.0" text-anchor="end" font-size="12">0</text>
+<line x1="85" x2="662" y1="238.0" y2="238.0" stroke="#dce3eb"/>
+<text x="72" y="242.0" text-anchor="end" font-size="12">30</text>
+<line x1="85" x2="662" y1="184.0" y2="184.0" stroke="#dce3eb"/>
+<text x="72" y="188.0" text-anchor="end" font-size="12">60</text>
+<line x1="85" x2="662" y1="130.0" y2="130.0" stroke="#dce3eb"/>
+<text x="72" y="134.0" text-anchor="end" font-size="12">90</text>
+<line x1="85" x2="662" y1="76.0" y2="76.0" stroke="#dce3eb"/>
+<text x="72" y="80.0" text-anchor="end" font-size="12">120</text>
+<text x="120" y="318" text-anchor="middle" font-size="13">0-2 min</text>
+<text x="248" y="318" text-anchor="middle" font-size="13">2-5 min</text>
+<text x="376" y="318" text-anchor="middle" font-size="13">5-10 min</text>
+<text x="504" y="318" text-anchor="middle" font-size="13">10-20 min</text>
+<text x="632" y="318" text-anchor="middle" font-size="13">20-30 min</text>
+<polyline points="120,219.82 248,206.5 376,174.27999999999997 504,131.26 632,94.72" fill="none" stroke="#4e627d" stroke-width="3"/>
+<circle cx="120" cy="219.82" r="4" fill="#4e627d"/>
+<circle cx="248" cy="206.5" r="4" fill="#4e627d"/>
+<circle cx="376" cy="174.27999999999997" r="4" fill="#4e627d"/>
+<circle cx="504" cy="131.26" r="4" fill="#4e627d"/>
+<circle cx="632" cy="94.72" r="4" fill="#4e627d"/>
+<line x1="154" x2="174" y1="342" y2="342" stroke="#4e627d" stroke-width="3"/>
+<text x="181" y="347" font-size="13">Raw MTA</text>
+<polyline points="120,219.46 248,208.12 376,176.8 504,136.29999999999998 632,102.46000000000001" fill="none" stroke="#ad6517" stroke-width="3"/>
+<circle cx="120" cy="219.46" r="4" fill="#ad6517"/>
+<circle cx="248" cy="208.12" r="4" fill="#ad6517"/>
+<circle cx="376" cy="176.8" r="4" fill="#ad6517"/>
+<circle cx="504" cy="136.29999999999998" r="4" fill="#ad6517"/>
+<circle cx="632" cy="102.46000000000001" r="4" fill="#ad6517"/>
+<line x1="306" x2="326" y1="342" y2="342" stroke="#ad6517" stroke-width="3"/>
+<text x="333" y="347" font-size="13">MTA + offset</text>
+<polyline points="120,242.32 248,232.6 376,202.89999999999998 504,165.46 632,137.02" fill="none" stroke="#007e72" stroke-width="3"/>
+<circle cx="120" cy="242.32" r="4" fill="#007e72"/>
+<circle cx="248" cy="232.6" r="4" fill="#007e72"/>
+<circle cx="376" cy="202.89999999999998" r="4" fill="#007e72"/>
+<circle cx="504" cy="165.46" r="4" fill="#007e72"/>
+<circle cx="632" cy="137.02" r="4" fill="#007e72"/>
+<line x1="458" x2="478" y1="342" y2="342" stroke="#007e72" stroke-width="3"/>
+<text x="485" y="347" font-size="13">LightGBM</text>
+</g></svg>

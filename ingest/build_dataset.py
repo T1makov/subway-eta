@@ -33,14 +33,18 @@ def main() -> None:
     con = duckdb.connect()
     con.execute(f"""
         CREATE TABLE arr AS
-        SELECT trip_uid, stop_id, min(arrived_ts) AS arrived_ts, max(departed_ts) AS departed_ts
+        SELECT trip_uid, stop_id, arg_min(arrived_ts, arrival_seen_ts) AS arrived_ts, max(departed_ts) AS departed_ts,
+               min(arrival_seen_ts) AS arrival_seen_ts,
+               arg_min(first_departed_ts, departure_seen_ts) AS first_departed_ts,
+               min(departure_seen_ts) AS departure_seen_ts
         FROM read_parquet('{args.parsed}/arrivals_{args.feed}_*.parquet')
         GROUP BY 1, 2
     """)
     out = args.out / f"ds_{args.feed}.parquet"
     con.execute(f"""
         COPY (
-            SELECT p.*, a.arrived_ts, a.departed_ts, p.pred_ts - p.snap_ts AS horizon_s
+            SELECT p.*, a.arrived_ts, a.departed_ts, a.arrival_seen_ts,
+                   a.first_departed_ts, a.departure_seen_ts, p.pred_ts - p.snap_ts AS horizon_s
             FROM read_parquet('{args.parsed}/predictions_{args.feed}_*.parquet') p
             JOIN arr a USING (trip_uid, stop_id)
             WHERE a.arrived_ts IS NOT NULL AND a.arrived_ts > p.snap_ts
