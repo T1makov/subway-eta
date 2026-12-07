@@ -4,7 +4,11 @@
 # Usage:  ./fetch_data.sh                          (1-7 lines, v2 and v1)
 #         ./fetch_data.sh v2/ace v1/ace            (any feeds you name)
 set -euo pipefail
-SERVER="azureuser@SERVER_IP"
+# Server address lives in config.sh, which git ignores. To set it up:
+#   cp config.sh.example config.sh   and put your server's user@address in it.
+CONFIG="$(cd "$(dirname "$0")" && pwd)/config.sh"
+[ -f "$CONFIG" ] || { echo "Missing config.sh: copy config.sh.example to config.sh and set SERVER"; exit 1; }
+source "$CONFIG"
 cd "$(dirname "$0")"
 FEEDS=("$@"); [ ${#FEEDS[@]} -eq 0 ] && FEEDS=(v2/1234567 v1/1234567)
 

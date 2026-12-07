@@ -3,7 +3,11 @@
 # Restarts the logger only if logger.py itself changed.
 # Usage (from your Mac, in the repo):  ./deploy.sh
 set -euo pipefail
-SERVER="azureuser@SERVER_IP"
+# Server address lives in config.sh, which git ignores. To set it up:
+#   cp config.sh.example config.sh   and put your server's user@address in it.
+CONFIG="$(cd "$(dirname "$0")" && pwd)/config.sh"
+[ -f "$CONFIG" ] || { echo "Missing config.sh: copy config.sh.example to config.sh and set SERVER"; exit 1; }
+source "$CONFIG"
 cd "$(dirname "$0")"
 
 echo "== pushing to GitHub"

@@ -3,7 +3,11 @@
 # Usage:  ./check.sh            quick check (a few seconds)
 #         ./check.sh --audit    also verify every stored archive (several minutes)
 set -euo pipefail
-SERVER="azureuser@SERVER_IP"
+# Server address lives in config.sh, which git ignores. To set it up:
+#   cp config.sh.example config.sh   and put your server's user@address in it.
+CONFIG="$(cd "$(dirname "$0")" && pwd)/config.sh"
+[ -f "$CONFIG" ] || { echo "Missing config.sh: copy config.sh.example to config.sh and set SERVER"; exit 1; }
+source "$CONFIG"
 D=/srv/subway-data
 L=/opt/subway-logger
 

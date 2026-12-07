@@ -1,0 +1,2 @@
+# Copy to config.sh (ignored by git) and fill in your server login.
+SERVER="azureuser@YOUR_SERVER_IP"

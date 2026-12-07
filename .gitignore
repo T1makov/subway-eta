@@ -15,3 +15,6 @@ vm.err
 
 # Trained model files (regenerate with ./run_v0.sh)
 results/*_model.txt
+
+# Local server address (see config.sh.example)
+config.sh
