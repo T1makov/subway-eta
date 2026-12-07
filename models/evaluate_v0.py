@@ -14,8 +14,10 @@ the test results down and runs ablations:
 
 Writes results/v0_evaluation_<target>.md and prints the same report.
 
-Run:  python3 evaluate_v0.py --data data/ds_v2_1234567.parquet --target departure
-      add --no-ablations to skip the extra trainings (faster)
+Run:  python3 evaluate_v0.py --data data/ds_v2_1234567.parquet --target departure \
+          --model results/frozen/v0_departure_model.txt
+      --model scores that exact saved model (use the frozen one for reported numbers);
+      without it, a model is trained fresh. Add --no-ablations to skip the extra trainings.
 """
 
 from __future__ import annotations
@@ -103,6 +105,7 @@ def main() -> None:
     p.add_argument("--target", choices=["departure", "arrival"], default="departure")
     p.add_argument("--train-end", default="2026-12-02")
     p.add_argument("--valid-day", default="2026-12-03")
+    p.add_argument("--model", type=Path, help="score this saved model instead of training one")
     p.add_argument("--no-ablations", action="store_true")
     p.add_argument("--out", type=Path, default=Path("results"))
     args = p.parse_args()
@@ -120,13 +123,22 @@ def main() -> None:
                                    observed=True).median().to_dict()
     test["pred_bias"] = pd.cut(test["horizon_s"], edges, right=False, labels=names).map(bias).astype("float32").fillna(0)
 
-    model = fit(train, valid, FEATURES)
-    test["pred_model"] = model.predict(test[FEATURES], num_iteration=model.best_iteration_)
+    if args.model:
+        booster = lgb.Booster(model_file=str(args.model))
+        test["pred_model"] = booster.predict(test[FEATURES])
+        out.append(f"Model: frozen file `{args.model.name}` ({booster.num_trees()} trees), "
+                   f"trained once on the training days and not changed since.")
+    else:
+        model = fit(train, valid, FEATURES)
+        test["pred_model"] = model.predict(test[FEATURES], num_iteration=model.best_iteration_)
+        out.append(f"Model: trained fresh, {model.best_iteration_} trees.")
     test["pred_mta"] = 0.0
-    out.append(f"Model: {model.best_iteration_} trees.")
 
     # Overall + per day + per horizon
-    out.append("\n## Per test day\n" + slice_table(test, test["ny_date"].astype(str), "day"))
+    day_key = test["ny_date"].astype(str)
+    allrow = pd.Series("all test days", index=test.index)
+    out.append("\n## Per test day\n" + slice_table(test, day_key, "day") + "\n"
+               + slice_table(test, allrow, "day").split("\n", 2)[2])
     hb = pd.cut(test["horizon_s"], edges, right=False, labels=names).astype(str)
     out.append("\n## By prediction horizon (minutes ahead)\n" + slice_table(test, hb, "horizon", names))
 
@@ -161,9 +173,10 @@ def main() -> None:
     e_mod = (test["pred_model"] - test["target"]).abs()
     win = (e_mod < e_mta).mean()
     lose = (e_mod > e_mta).mean()
+    tie = (e_mod == e_mta).mean()
     out.append("\n## Rider-level measures\n"
                f"- Model closer than the MTA on **{win:.0%}** of individual predictions; "
-               f"MTA closer on {lose:.0%}; tied on {1 - win - lose:.0%}.\n"
+               f"MTA closer on {lose:.0%}; tied on {tie:.0%}.\n"
                f"- Off by more than 2 minutes: MTA **{(e_mta > 120).mean():.1%}**, model **{(e_mod > 120).mean():.1%}**.\n"
                f"- Off by more than 5 minutes: MTA {(e_mta > 300).mean():.2%}, model {(e_mod > 300).mean():.2%}.\n"
                f"- Median error: MTA {e_mta.median():.0f} s, model {e_mod.median():.0f} s.")
@@ -173,7 +186,7 @@ def main() -> None:
 
     # Ablations
     if not args.no_ablations:
-        rows = [{"variant": "full model", "test MAE": e_mod.mean()}]
+        rows = [{"variant": "full model (as reported above)", "test MAE": e_mod.mean()}]
         variants = {
             "without stop_id": [f for f in FEATURES if f != "stop_id"],
             "without recent errors": [f for f in FEATURES if not f.startswith("recent_err")],
