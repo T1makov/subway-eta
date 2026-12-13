@@ -1,0 +1,13 @@
+{
+  "target": "departure",
+  "recipe": "train_v0 settings, refit on all days",
+  "first_day": "2026-11-26",
+  "train_end": "2026-12-11",
+  "valid_day": "2026-12-12",
+  "trees": 2000,
+  "train_rows": 3850591,
+  "valid_mae_stage1": {
+    "MTA": 91.7904281616211,
+    "model": 70.06871213138088
+  }
+}

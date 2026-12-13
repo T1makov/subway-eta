@@ -5,7 +5,8 @@
 #         ./fetch_data.sh v2/ace v1/ace            (any feeds you name)
 #         ./fetch_data.sh --all                    (everything finished: every line group,
 #                                                   v1 + v2, service alerts, static GTFS and
-#                                                   the per-poll status logs; a full local backup)
+#                                                   the per-poll status logs, live-test predictions;
+#                                                   a full local backup)
 set -euo pipefail
 # Server address lives in config.sh, which git ignores. To set it up:
 #   cp config.sh.example config.sh   and put your server's user@address in it.
@@ -18,9 +19,9 @@ if [ "${1:-}" = "--all" ]; then
   # Only packed days (.tar.xz) are copied, never the half-written current day.
   mkdir -p data
   rsync -av --prune-empty-dirs \
-    --include='*/' --include='raw/**.tar.xz' --include='static/**' --include='status/**' \
+    --include='*/' --include='raw/**.tar.xz' --include='static/**' --include='status/**' --include='live/**' \
     --exclude='*' "$SERVER:/srv/subway-data/" data/
-  echo; du -sh data/raw data/static data/status 2>/dev/null
+  echo; du -sh data/raw data/static data/status data/live 2>/dev/null
   exit 0
 fi
 

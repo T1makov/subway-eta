@@ -1,0 +1,17 @@
+[Unit]
+Description=NYC subway ETA live shadow test (reads the logger's snapshots, writes predictions)
+After=subway-logger.service
+
+[Service]
+Type=simple
+User=subway
+ExecStart=/opt/subway-live/venv/bin/python /opt/subway-live/live_predict.py --data-dir /srv/subway-data --models-dir /opt/subway-live/models
+Restart=always
+RestartSec=30
+# The logger matters more than this test: run at lower priority and cap memory,
+# so if anything goes wrong it is this service that gets stopped, not the logger.
+Nice=10
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target
