@@ -6,12 +6,13 @@ schedule whenever it changes. Raw responses are stored gzipped, by UTC date.
 
 | File | What it does | When it runs |
 |---|---|---|
-| `logger.py` | Downloads 16 line feeds every 30 s, alerts every 5 min, schedule hourly | Always (systemd service) |
+| `logger.py` | Downloads 16 line feeds every 30 s, alerts every 5 min, schedule hourly (saved only when its contents change) | Always (systemd service) |
 | `pack_days.py` | Packs each finished day into one compressed `.tar.xz` per feed | Nightly (cron) |
 | `healthcheck.py` | Per-feed success rate, longest gap, data volume | Nightly (cron) + whenever you like |
 | `verify_feed.py` | Day-one check that feeds contain what the project needs | Manually, on day 1 |
 | `compare_v1_v2.py` | Compares v1 and v2 predictions made at the same moments, for one day | Manually |
 | `audit_storage.py` | Decompresses every stored day, checks integrity, snapshot counts and timestamps | Manually, every week or two |
+| `dedupe_static.py` | One-off cleanup: deletes hourly schedule copies saved before that fix (dry run by default) | Once |
 | `subway-logger.service` | Keeps the logger running and restarts it after crashes/reboots | — |
 
 `logger.py`, `pack_days.py` and `healthcheck.py` use only the Python standard library.

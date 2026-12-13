@@ -26,6 +26,7 @@ import argparse
 import csv
 import gzip
 import hashlib
+import io
 import logging
 import os
 import signal
@@ -33,6 +34,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -176,8 +178,29 @@ def poll_all(data_dir: Path, pool: ThreadPoolExecutor) -> None:
 # Static schedule
 # ---------------------------------------------------------------------------
 
+def schedule_digest(body: bytes) -> str:
+    """Hash of the files inside the schedule zip, not of the zip itself.
+
+    The MTA rebuilds gtfs_supplemented.zip every hour with fresh file timestamps,
+    so the zip's bytes change even when the schedule inside is identical. Hashing
+    the bytes saved a ~20 MB copy every hour (~0.5 GB a day).
+    """
+    try:
+        h = hashlib.sha256()
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            for name in sorted(z.namelist()):
+                h.update(name.encode() + b"\0")
+                with z.open(name) as f:  # streamed: stop_times.txt is ~140 MB unzipped
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(chunk)
+                h.update(b"\0")
+        return h.hexdigest()
+    except zipfile.BadZipFile:
+        return hashlib.sha256(body).hexdigest()
+
+
 def fetch_static(data_dir: Path) -> None:
-    """Download the supplemented schedule; keep a copy only if it changed."""
+    """Download the supplemented schedule; keep a copy only if its contents changed."""
     static_dir = data_dir / "static"
     static_dir.mkdir(parents=True, exist_ok=True)
     marker = static_dir / "latest.sha256"
@@ -186,7 +209,7 @@ def fetch_static(data_dir: Path) -> None:
         if status != 200 or not body:
             log.warning("static schedule download failed: http %s", status)
             return
-        digest = hashlib.sha256(body).hexdigest()
+        digest = schedule_digest(body)
         if marker.exists() and marker.read_text().strip() == digest:
             return  # unchanged
         stamp = utc_now().strftime("%Y-%m-%dT%H%M%SZ")
