@@ -21,7 +21,7 @@ echo "== installing"
 ssh "$SERVER" 'set -e
   restart=0
   cmp -s /tmp/subway-deploy/logger.py /opt/subway-logger/logger.py || restart=1
-  sudo cp /tmp/subway-deploy/*.py /opt/subway-logger/
+  sudo install -m 644 /tmp/subway-deploy/*.py /opt/subway-logger/
   ls /opt/subway-logger/
   if [ "$restart" = 1 ]; then
     sudo systemctl restart subway-logger && echo "logger.py changed: logger restarted"
