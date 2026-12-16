@@ -49,28 +49,40 @@ def main() -> None:
     files = sorted(a.live.glob("*.csv.gz"))
     if not files:
         raise SystemExit(f"no live prediction files in {a.live}")
-    live = pd.concat([pd.read_csv(f, dtype={"trip_uid": str, "route": str, "stop_id": str}) for f in files],
-                     ignore_index=True)
-    variants = sorted({c.split("__", 1)[1] for c in live.columns if c.startswith("corr_departure__")})
-    live = live.dropna(subset=[f"corr_departure__{v}" for v in variants])  # rows every variant predicted
-
     con = duckdb.connect()
-    arr = con.execute(f"""
+    con.execute(f"""CREATE VIEW live AS SELECT * FROM read_csv({[str(f) for f in files]}, union_by_name=true,
+                    header=true, types={{'trip_uid': 'VARCHAR', 'route': 'VARCHAR', 'stop_id': 'VARCHAR'}})""")
+    cols = [r[0] for r in con.execute("DESCRIBE live").fetchall()]
+    variants = sorted({c.split("__", 1)[1] for c in cols if c.startswith("corr_departure__")})
+    con.execute(f"""
+        CREATE VIEW arr AS
         SELECT trip_uid, stop_id, arg_min(arrived_ts, arrival_seen_ts) AS arrived_ts, max(departed_ts) AS departed_ts
-        FROM read_parquet('{a.parsed}/arrivals_{a.feed}_*.parquet') GROUP BY 1, 2""").df()
-    df = live.merge(arr, on=["trip_uid", "stop_id"], how="inner")
-    df = df[df["arrived_ts"].notna() & (df["arrived_ts"] > df["snap_ts"]) & (df["horizon_s"] <= 1800)]
+        FROM read_parquet('{a.parsed}/arrivals_{a.feed}_*.parquet') GROUP BY 1, 2""")
+    last_seen = con.execute(f"SELECT max(arrival_seen_ts) FROM read_parquet('{a.parsed}/arrivals_{a.feed}_*.parquet')"
+                            ).fetchone()[0]
+    corr = ", ".join(f'l."corr_{t}__{v}"' for t in ("departure", "arrival") for v in variants)
+    # Joined in DuckDB and returned slim (numbers + a trip hash), so millions of rows fit in memory.
+    df = con.execute(f"""
+        SELECT hash(l.trip_uid) AS trip, l.forecast_seen_ts, l.horizon_s, l.pred_ts, l.written_ts,
+               a.arrived_ts, a.departed_ts, {corr}
+        FROM live l JOIN arr a USING (trip_uid, stop_id)
+        WHERE a.arrived_ts IS NOT NULL AND a.arrived_ts > l.snap_ts AND l.horizon_s <= 1800
+          AND l.forecast_seen_ts <= {last_seen - 2700}
+          -- rows every variant predicted
+          AND {" AND ".join(f'l."corr_departure__{v}" IS NOT NULL' for v in variants)}
+    """).df()
+    df = df.rename(columns={"trip": "trip_uid"})
     ny = pd.to_datetime(df["forecast_seen_ts"], unit="s", utc=True).dt.tz_convert("America/New_York")
     df["ny_date"] = ny.dt.strftime("%Y-%m-%d")
     df["bin"] = pd.cut(df["horizon_s"], BINS, right=False, labels=NAMES).astype(str)
-    last_seen = con.execute(f"SELECT max(arrival_seen_ts) FROM read_parquet('{a.parsed}/arrivals_{a.feed}_*.parquet')"
-                            ).fetchone()[0]
-    # Only snapshots at least 45 min before the end of the observed data, so trains had time to arrive.
-    df = df[df["forecast_seen_ts"] <= last_seen - 2700]
+    del ny
 
+    fmt = lambda t: pd.Timestamp(t, unit="s", tz="UTC").tz_convert("America/New_York").strftime("%a %b %d %H:%M")
     lines = ["# Live shadow test", "",
              f"Predictions written on the server in real time ({len(files)} file(s)); variants: "
-             + ", ".join(f"`{v}`" for v in variants) + ". MAE in seconds.", ""]
+             + ", ".join(f"`{v}`" for v in variants) + ". MAE in seconds.",
+             f"Scored window (New York time): {fmt(df['forecast_seen_ts'].min())} to "
+             f"{fmt(df['forecast_seen_ts'].max())}; later predictions wait for their trains to be observed.", ""]
     for target, tcol in (("departure", "departed_ts"), ("arrival", "arrived_ts")):
         t = df.dropna(subset=[tcol]).copy()
         before = (t["written_ts"] < t["arrived_ts"]).mean()
